@@ -6,11 +6,13 @@ export const hex2 = (b) => b.toString(16).toUpperCase().padStart(2, '0');
 let mode = null;         // 'obd' | 'bmw': what the adapter is configured for
 let countHints = true;   // adapter accepts a trailing "expected frames" digit
 let protocol = null;     // ELM protocol number (6–9 = CAN)
+let multiPid = true;     // ECU answers several PIDs in one request
+let supportedCache = null;
 
 export const isCan = () => protocol >= 6 && protocol <= 9;
 
 // After a disconnect the adapter state is unknown again.
-export function forgetMode() { mode = null; protocol = null; }
+export function forgetMode() { mode = null; protocol = null; supportedCache = null; }
 
 export class HealthModeError extends Error {
   constructor() {
@@ -139,6 +141,13 @@ export const PIDS = {
   0xA6: { name: 'Kilometerstand', unit: 'km', f: (a, b, c, d) => (((a << 24) >>> 0) + (b << 16) + (c << 8) + d) / 10, digits: 0, live: false },
 };
 
+// Data bytes per PID, needed to split a reply that carries several PIDs.
+const PID_LEN = {
+  0x04: 1, 0x05: 1, 0x06: 1, 0x07: 1, 0x0B: 1, 0x0C: 2, 0x0D: 1, 0x0E: 1, 0x0F: 1, 0x10: 2,
+  0x11: 1, 0x1C: 1, 0x1F: 2, 0x21: 2, 0x2F: 1, 0x31: 2, 0x33: 1, 0x42: 2, 0x46: 1, 0x4D: 2,
+  0x4E: 2, 0x5C: 1, 0x5E: 2, 0xA6: 4,
+};
+
 export const OBD_STANDARDS = {
   1: 'OBD-II (Kalifornien)', 2: 'OBD (EPA)', 3: 'OBD und OBD-II', 6: 'EOBD (Europa)',
   7: 'EOBD und OBD-II', 9: 'EOBD, OBD und OBD-II', 13: 'JOBD, EOBD und OBD-II',
@@ -166,6 +175,57 @@ export async function readPidBytes(send, pid) {
 export async function readPid(send, pid) {
   const b = await readPidBytes(send, pid);
   return b && PIDS[pid] ? PIDS[pid].f(...b) : null;
+}
+
+// Supported PIDs only change with the car, so ask once per connection.
+export async function supported(send) {
+  supportedCache ||= await supportedPids(send);
+  return supportedCache;
+}
+
+// Every 0x41 payload in a reply. Engine and gearbox may both answer a mode 01
+// request, each with its own single or multi-frame message.
+function obdPayloads(lines) {
+  const frames = hexFrames(lines);
+  if (frames[0]?.[0] === 0x41) return [frames.flat()]; // adapter hides PCI bytes
+  const out = [];
+  let cur = null, need = 0;
+  for (const f of frames) {
+    const type = f[0] >> 4;
+    if (type === 0 && f[1] === 0x41) out.push(f.slice(1, 1 + (f[0] & 0x0f)));
+    else if (type === 1 && f[2] === 0x41) { need = ((f[0] & 0x0f) << 8) | f[1]; cur = f.slice(2); }
+    else if (type === 2 && cur) {
+      cur.push(...f.slice(1));
+      if (cur.length >= need) { out.push(cur.slice(0, need)); cur = null; }
+    }
+  }
+  return out;
+}
+
+// Several PIDs in one request (up to 6 on CAN) are much faster over BLE than
+// one request each. → { pid: value }. Only pass PIDs the car supports. PIDs
+// missing from the combined reply are read one by one; if the car never
+// answers combined requests, they are not tried again.
+export async function readPids(send, pids) {
+  const out = {};
+  if (multiPid && isCan() && pids.length > 1) {
+    let any = false;
+    for (let i = 0; i < pids.length; i += 6) {
+      const group = pids.slice(i, i + 6);
+      // No count hint: the reply spans several frames, maybe from two ECUs.
+      for (const p of obdPayloads(await send('01' + group.map(hex2).join(''), 6000))) {
+        for (let j = 1; j < p.length;) {
+          const pid = p[j], len = PID_LEN[pid];
+          if (!len || j + 1 + len > p.length) break;
+          if (PIDS[pid] && group.includes(pid) && !(pid in out)) { out[pid] = PIDS[pid].f(...p.slice(j + 1, j + 1 + len)); any = true; }
+          j += 1 + len;
+        }
+      }
+    }
+    if (!any) multiPid = false;
+  }
+  for (const pid of pids) if (!(pid in out)) out[pid] = await readPid(send, pid);
+  return out;
 }
 
 export async function readVin(send) {

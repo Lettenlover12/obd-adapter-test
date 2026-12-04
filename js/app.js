@@ -1,6 +1,7 @@
 import { Adapter } from './ble.js';
 import * as elm from './elm.js';
 import * as bmw from './bmw.js';
+import { initTuning, stopTuning } from './tuning.js';
 
 const $ = (id) => document.getElementById(id);
 const adapter = new Adapter();
@@ -37,6 +38,7 @@ function showTab(name) {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name));
   document.querySelectorAll('#tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   if (name !== 'live') liveOn = false;
+  if (name !== 'perf') stopTuning();
   window.scrollTo(0, 0);
 }
 document.querySelectorAll('#tabbar button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
@@ -58,7 +60,7 @@ $('connectBtn').addEventListener('click', async () => {
   }
 });
 adapter.addEventListener('change', () => {
-  if (!adapter.connected) { elm.forgetMode(); liveOn = false; }
+  if (!adapter.connected) { elm.forgetMode(); liveOn = false; stopTuning(); }
   renderConn();
 });
 
@@ -325,7 +327,7 @@ async function startLive() {
     if (!livePids) {
       await adapter.run(async (send) => {
         await elm.ensureMode(send, 'obd');
-        const sup = await elm.supportedPids(send);
+        const sup = await elm.supported(send);
         livePids = LIVE_ORDER.filter((p) => sup.has(p));
       });
       buildTiles();
@@ -334,10 +336,8 @@ async function startLive() {
       const t0 = performance.now();
       await adapter.run(async (send) => {
         await elm.ensureMode(send, 'obd');
-        for (const pid of livePids) {
-          if (!liveOn) return;
-          setTile(pid, await elm.readPid(send, pid));
-        }
+        const vals = await elm.readPids(send, livePids);
+        for (const pid of livePids) setTile(pid, vals[pid]);
         if (liveOn) setTile('V', await elm.voltage(send));
       });
       $('liveRate').textContent = `alle ${num((performance.now() - t0) / 1000, 1)} s aktualisiert`;
@@ -363,7 +363,7 @@ const SLOW_PIDS = [0xA6, 0x31, 0x4E, 0x21, 0x4D, 0x1F];
 $('vehBtn').addEventListener('click', () => action($('vehBtn'), 'Lese …', () => adapter.run(async (send) => {
   await elm.ensureMode(send, 'obd');
   const veh = { at: Date.now(), vin: await elm.readVin(send), values: [] };
-  const sup = await elm.supportedPids(send);
+  const sup = await elm.supported(send);
   veh.pidCount = sup.size;
   if (sup.has(0x1C)) {
     const b = await elm.readPidBytes(send, 0x1C);
@@ -457,6 +457,7 @@ $('quickBtn').addEventListener('click', () => action($('quickBtn'), 'Prüfe …'
   } finally { progress(''); }
 }));
 
+initTuning({ adapter, store, banner });
 renderConn();
 renderScan();
 renderBattery();

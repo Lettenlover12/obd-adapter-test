@@ -93,6 +93,10 @@
     padding: 8px 0 10px; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
   .tabbar button.active { color: var(--accent); }
   .tabbar svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .seg button { font: inherit; font-size: 14px; font-weight: 600; border: 0; background: var(--card); color: var(--muted);
+    padding: 8px 14px; cursor: pointer; }
+  .seg button.on { background: var(--accent); color: var(--accent-text); }
   a { color: var(--accent); }
 </style>
 </head>
@@ -164,6 +168,51 @@
     </div>
   </section>
 
+  <!-- Leistung -->
+  <section class="tab" id="tab-perf">
+    <h2>Leistung</h2>
+    <div class="card">
+      <h3>Ladedruck und Leistung</h3>
+      <p class="muted small" style="margin-top:0">Zeigt Ladedruck und geschätzte Leistung und zeichnet die Fahrt auf.
+        Nach dem Stoppen gibt es eine Auswertung und die Messwerte als Tabelle (CSV).</p>
+      <div class="row">
+        <button class="btn primary" id="perfBtn">Messung starten</button>
+        <span class="muted small" id="perfRate"></span>
+      </div>
+      <div class="tiles" id="perfGrid"></div>
+      <svg class="chart" id="perfChart" viewBox="0 0 300 90" preserveAspectRatio="none" hidden></svg>
+      <p class="muted small" id="perfNote" style="margin-bottom:0"></p>
+    </div>
+    <div class="card" id="perfReport" hidden>
+      <h3>Auswertung</h3>
+      <p class="muted small" id="perfWhen" style="margin-top:0"></p>
+      <dl id="perfStats"></dl>
+      <div id="perfFindings"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn sm" id="csvBtn">Als CSV teilen</button>
+        <button class="btn sm" id="csvCopyBtn">Kopieren</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Beschleunigung</h3>
+      <div class="seg">
+        <button data-accel="0-100" class="on">0–100 km/h</button>
+        <button data-accel="80-120">80–120 km/h</button>
+      </div>
+      <div class="big-volt" id="accelTime" style="margin-top:10px">–</div>
+      <div class="muted small" style="text-align:center;min-height:1.4em" id="accelStatus">Messung vorbereiten, dann losfahren. Die Zeit läuft automatisch.</div>
+      <div class="row" style="justify-content:center;margin-top:10px">
+        <button class="btn primary" id="accelBtn">Messung vorbereiten</button>
+      </div>
+      <div id="accelHistory" style="margin-top:12px"></div>
+      <p class="muted small" style="margin-bottom:0">Nur dort messen, wo es erlaubt und sicher ist, zum Beispiel auf einer
+        abgesperrten Strecke. Das Handy fest anbringen oder vom Beifahrer bedienen lassen.</p>
+    </div>
+    <p class="muted small">Liest nur Messwerte, ändert nichts am Auto. Die Leistung wird aus der Luftmasse geschätzt
+      (gilt nur für Benziner, etwa ±15 %); sie ersetzt keinen Prüfstand. Ladedruck = Saugrohrdruck minus Umgebungsdruck,
+      über Standard-OBD höchstens etwa 1,5 bar anzeigbar.</p>
+  </section>
+
   <!-- Batterie -->
   <section class="tab" id="tab-battery">
     <h2>Batterie</h2>
@@ -216,6 +265,7 @@
   <button data-tab="home" class="active"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Übersicht</button>
   <button data-tab="live"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Live</button>
   <button data-tab="faults"><svg viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>Fehler</button>
+  <button data-tab="perf"><svg viewBox="0 0 24 24"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/></svg>Leistung</button>
   <button data-tab="battery"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="18" height="12" rx="2"/><path d="M22 11v4M6 13h4M8 11v4M14 13h3"/></svg>Batterie</button>
   <button data-tab="vehicle"><svg viewBox="0 0 24 24"><path d="M5 16l1.5-5A2 2 0 0 1 8.4 9.5h7.2a2 2 0 0 1 1.9 1.5L19 16"/><rect x="3" y="16" width="18" height="4" rx="1"/><circle cx="7" cy="20" r="1"/><circle cx="17" cy="20" r="1"/></svg>Fahrzeug</button>
 </nav>
